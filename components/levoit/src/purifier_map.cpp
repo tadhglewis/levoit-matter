@@ -97,6 +97,15 @@ MatterView make_view(const ModelSpec &model, const PurifierState &state,
   return view;
 }
 
+uint8_t fan_resume_level(const ModelSpec &model, const PurifierState &state,
+                         bool high, bool just_turned_on, uint8_t last_level) {
+  bool manual_on = state.power && state.mode == Mode::MANUAL;
+  if (high && manual_on && !just_turned_on)
+    return model.level_max;
+  uint8_t level = manual_on ? state.level : last_level;
+  return level != 0 ? level : 1;
+}
+
 Plan plan_fan_off(const PurifierState &state) {
   Plan plan;
   plan.expected = state;
