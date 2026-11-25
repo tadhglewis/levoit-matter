@@ -50,6 +50,9 @@ struct Plan {
   void add(const Command &command) { this->commands[this->count++] = command; }
 };
 
+uint8_t fan_resume_level(const ModelSpec &model, const PurifierState &state,
+                         bool high, bool just_turned_on, uint8_t last_level);
+
 Plan plan_fan_off(const PurifierState &state);
 Plan plan_power_on(const PurifierState &state);
 Plan plan_fan_auto(const ModelSpec &model, const PurifierState &state);
