@@ -105,10 +105,6 @@ public:
     default:
       break;
     }
-    if (written == FanControl::Attributes::FanMode::Id) {
-      post(RequestKind::FAN_RESUME);
-      return;
-    }
     if (written == FanControl::Attributes::SpeedSetting::Id && written_value >= 1 &&
         written_value <= level_max) {
       post(RequestKind::FAN_LEVEL, written_value);
@@ -123,7 +119,7 @@ public:
              state.speedSetting.Value() <= level_max)
       post(RequestKind::FAN_LEVEL, state.speedSetting.Value());
     else
-      post(RequestKind::FAN_RESUME, 0);
+      post(RequestKind::FAN_LEVEL, level_max);
   }
 };
 
