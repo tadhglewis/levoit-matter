@@ -70,27 +70,44 @@ We first papered over this with timing rules. Then we added an On/Off cluster to
 
 The cluster has to accept On and Toggle. esp-matter's `cluster::on_off::create` registers only Off, because On is conditional in the spec. Call `command::create_on` and `command::create_toggle` yourself. Miss that and Home's On comes back "unsupported command" and Siri says "no response".
 
-### Manual from off goes to the top speed
+### Manual speed and the 100% jump
 
-Home shows Low, Medium and High as one "Manual", and picking it sends FanMode High. The purifier advertises Off, Low, Medium, High and Auto, so High is speed 3, and Manual from off lands there, not on the last speed. We leave it: it is Home's choice, and the device does what the spec says High means.
+Tapping "Manual", switching Auto to Manual, or turning the purifier on from the Home tile drives it to full speed. Two causes stack up, and both are outside our control:
 
-What we found, to save the next person the search:
+- **Apple Home injects full speed on power-on.** The tile writes `PercentSetting 100` before it sends On, whatever the last speed was. Siri does not, and resumes the last speed correctly. Confirmed by the maintainer of home-assistant-matter-hub, who hit the same bug: "Apple Home unconditionally writes percentSetting=100 before sending onOff.on, regardless of the fan's previous speed" ([home-assistant-matter-hub#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)).
+- **Matter maps High to the top.** The SDK's `FanControlCluster::ApplyFanModeSideEffects` hard-codes Low, Medium and High to `PercentSetting` 33, 66, 100 and `SpeedSetting` 1, half, `SpeedMax`. The spec leaves the ranges to the device ([connectedhomeip#74241](https://github.com/project-chip/connectedhomeip/issues/74241), [#74272](https://github.com/project-chip/connectedhomeip/issues/74272)). High is the one mandatory manual mode; Low and Medium are optional and On is deprecated into High ([FanControl.xml](https://github.com/project-chip/connectedhomeip/blob/master/data_model/1.5.1/clusters/FanControl.xml)). HomeKit's own fan is just Manual or Auto plus a speed, so Home maps "Manual" to High.
 
-- Nobody documents Home writing High for Manual. Our log is the only record. A close relative is documented: Home writes PercentSetting 100 before On from the power button, and Siri does not ([home-assistant-matter-hub#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)).
-- High is the one manual mode every Matter fan must have. Low and Medium are optional and On is deprecated into High ([FanControl.xml](https://github.com/project-chip/connectedhomeip/blob/master/data_model/1.5.1/clusters/FanControl.xml)). HomeKit's own fan model is just Manual or Auto plus a speed, so Home picks High for Manual.
-- The jump to 100% is the SDK's: `FanControlCluster::ApplyFanModeSideEffects` hard-codes Low, Medium and High as PercentSetting 33, 66 and 100 with SpeedSetting 1, half and SpeedMax. The spec leaves the ranges to the device ([connectedhomeip#74241](https://github.com/project-chip/connectedhomeip/issues/74241), [#74272](https://github.com/project-chip/connectedhomeip/issues/74272)).
-- Everyone else takes High as the top speed too. [esphome-levoit-matter](https://github.com/tadhglewis/esphome-levoit-matter)'s esphome-matter applies the SDK's SpeedSetting/PercentSetting straight to the fan. home-assistant-matter-hub hits the same jump, with an opt-in "restore last speed on power-on" that is off by default ([#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)). [go-matter](https://github.com/duncanite/go-matter/pull/26) and [atomberg-matter-fan](https://github.com/ivishaltejwani/atomberg-matter-fan/pull/3) treat High as "on".
-- Home Assistant's own Matter integration shows one preset per fan mode (Low, Medium, High, Auto, Sleep wind) plus a speed slider from SpeedMax ([core#169696](https://github.com/home-assistant/core/pull/169696)); picking High writes FanMode High and expects speed 3. Bridged back to Apple Home through home-assistant-matter-hub the jump happens again; bridged as a HomeKit air purifier it does not, because HomeKit has a real Manual state and Matter does not.
+#### This is the ecosystem default, and people dislike it
 
-### Why we removed the resume
+Every Matter purifier on the stock SDK behaves this way. Owners notice: a SwitchBot Matter fan "starts at 100%, even if it was turned off at 30% or 45%" ([HA community](https://community.home-assistant.io/t/switchbot-circulator-standing-fan/1012084)). The shipping Matter purifiers, SwitchBot, WELOV, GoveeLife and Dyson, all run the SDK and jump the same way ([roundup](https://microcontrollerslab.com/best-matter-air-purifiers-9-native-matter-picks-for-apple-home-alexa-google-home-buying-guide/)). Our own [esphome-levoit-matter](https://github.com/tadhglewis/esphome-levoit-matter) does too: esphome-matter applies the SDK's `SpeedSetting`/`PercentSetting` straight to the fan. [go-matter](https://github.com/duncanite/go-matter/pull/26) and [atomberg-matter-fan](https://github.com/ivishaltejwani/atomberg-matter-fan/pull/3) treat High as "on".
 
-We briefly resumed the last manual speed on a High from off, so tapping Manual kept your speed. It did more harm than good:
+The one documented fix is to ignore Apple Home's injected 100% and restore the last speed. home-assistant-matter-hub ships it as `fanRestoreSpeedOnPowerOn`, per fan, off by default ([#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)). Its catch, in the maintainer's words: "with it on you can't turn on at full from off." A bridge can't tell "turn on, keep my speed" from "turn on at 100%", because both are `PercentSetting 100`.
 
-- It fired on every FanMode High, from any controller. In Home Assistant the "High" preset writes High, so the resume made High stop at the last speed instead of the top, against what the preset means.
-- Nothing else resumes: the SDK, esphome-matter and tuct/levoit all take High as the top speed. Only this firmware differed.
-- It threw away an explicit speed. An automation set to "Manual 100%" sends High with PercentSetting 100, and the resume discarded the 100% and went back to the old speed.
+#### Why we take High as the top speed
 
-So High is the top speed now, and a controller that sends a speed or percent gets that speed. For a specific manual speed, use the slider.
+We see the raw Matter writes, so in the general case we can tell a bare mode change from an explicit speed:
+
+- a **bare mode change** (Auto to Manual, or tapping Manual while on) writes only `FanMode`.
+- an **explicit, non-100% speed** (the slider to 40%, say) writes `PercentSetting`.
+
+That split tempts a middle option: resume the last speed on a bare `FanMode`, honor an explicit `PercentSetting`. It breaks on the one case that matters. When the fan is already on, Apple Home sends "Manual 100%" as a **bare `FanMode High`**, with no separate `PercentSetting`, because High already means 100%. From our log, running a "Manual 100%" automation while the purifier was in Auto:
+
+```
+fan write attr=0000 value=3 -> mode=3 percent=100 speed=3
+fan percent corrected 100 -> 33
+```
+
+That is byte-for-byte identical to a plain Auto-to-Manual tap. So "resume on a bare High" resumes the automation too: your "Manual 100%" lands on the last speed, not 100%. The two cannot be told apart in firmware.
+
+| Behaviour | Auto→Manual / tap | Turn on from off | "Manual 100%" automation | HA "High" preset |
+|---|---|---|---|---|
+| A. High is the top speed | 100% | 100% | **100%** | top |
+| B. Always restore last speed | last speed | last speed | breaks | last speed |
+| C. Resume on bare High, honor explicit | last speed | 100% | **breaks when run while on** | last speed |
+
+Only **A** keeps the "Manual 100%" automation reliable, because only A treats a bare High as 100% every time. The cost is that tapping Manual by hand, or Auto to Manual, also jumps to the top. That is the SDK default every commercial Matter purifier ships, and the behaviour owners complain about: a SwitchBot Matter fan owner reports it "starts at 100%, even if it was turned off at 30% or 45%" ([HA community](https://community.home-assistant.io/t/switchbot-circulator-standing-fan/1012084)), and Matter purifiers like the Govee H7122 show the same control gaps across Apple Home and HA ([home-assistant/core#128376](https://github.com/home-assistant/core/issues/128376), [HA architecture#1304](https://github.com/home-assistant/architecture/discussions/1304)). For a specific manual speed, the slider sets it exactly.
+
+**What we do: A.** High is the top speed, the same as the SDK, esphome-matter and tuct/levoit. A controller that writes a speed or percent gets it; a bare High, from a tap or an automation, goes to the top. We tried C (resume on a bare High) on hardware and reverted it: it stopped the manual-tap jump but broke the "Manual 100%" automation above, which was the whole reason to touch this.
 
 ### The slider
 
