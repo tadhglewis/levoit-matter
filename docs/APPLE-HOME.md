@@ -83,26 +83,31 @@ Every Matter purifier on the stock SDK behaves this way. Owners notice: a Switch
 
 The one documented fix is to ignore Apple Home's injected 100% and restore the last speed. home-assistant-matter-hub ships it as `fanRestoreSpeedOnPowerOn`, per fan, off by default ([#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)). Its catch, in the maintainer's words: "with it on you can't turn on at full from off." A bridge can't tell "turn on, keep my speed" from "turn on at 100%", because both are `PercentSetting 100`.
 
-#### What we can do that a bridge can't
+#### Why we take High as the top speed
 
-We see the raw Matter writes, so we can tell apart two things a bridge reads as one:
+We see the raw Matter writes, so in the general case we can tell a bare mode change from an explicit speed:
 
-- a **bare mode change** (Auto to Manual, or tapping Manual while on) writes only `FanMode`. Our log confirms it: Auto to Manual logs `attr=0000` with no percent write.
-- an **explicit speed** (the slider, an automation set to a percent, or the tile's power-on) writes `PercentSetting`.
+- a **bare mode change** (Auto to Manual, or tapping Manual while on) writes only `FanMode`.
+- an **explicit, non-100% speed** (the slider to 40%, say) writes `PercentSetting`.
 
-That distinction is the lever the bridges lack. The options:
+That split tempts a middle option: resume the last speed on a bare `FanMode`, honor an explicit `PercentSetting`. It breaks on the one case that matters. When the fan is already on, Apple Home sends "Manual 100%" as a **bare `FanMode High`**, with no separate `PercentSetting`, because High already means 100%. From our log, running a "Manual 100%" automation while the purifier was in Auto:
 
-| Behaviour | Auto to Manual / tap Manual | Turn on from off (tile) | "Manual 100%" automation | HA "High" preset | Notes |
-|---|---|---|---|---|---|
-| A. High is the top speed | 100% | 100% | 100% | top | The SDK default; every commercial purifier. Simple, but the jump people dislike. |
-| B. Always restore last speed | last speed | last speed | **breaks to last speed** | last speed | home-assistant-matter-hub's opt-in, off by default. Loses turn-on-at-full and breaks explicit speeds. |
-| C. Restore on a bare mode, honor explicit speed | **last speed** | 100% | **100%** | last speed | Uses the bare-FanMode vs PercentSetting split above. Fixes the tap jump, keeps automations. |
+```
+fan write attr=0000 value=3 -> mode=3 percent=100 speed=3
+fan percent corrected 100 -> 33
+```
 
-Turn-on-from-off stays at 100% under C, on purpose: Apple Home injects `PercentSetting 100` there, and we honor it so a "set 100%" automation keeps working. The two are the same bytes, so this is the one case even the restore workaround cannot fix without losing turn-on-at-full. Home Assistant's "High" preset would resume rather than jump; HA's own docs say presets should not carry speeds anyway ([fan entity](https://developers.home-assistant.io/docs/core/entity/fan)).
+That is byte-for-byte identical to a plain Auto-to-Manual tap. So "resume on a bare High" resumes the automation too: your "Manual 100%" lands on the last speed, not 100%. The two cannot be told apart in firmware.
 
-For a specific manual speed, the slider sets it exactly in every option.
+| Behaviour | Auto→Manual / tap | Turn on from off | "Manual 100%" automation | HA "High" preset |
+|---|---|---|---|---|
+| A. High is the top speed | 100% | 100% | **100%** | top |
+| B. Always restore last speed | last speed | last speed | breaks | last speed |
+| C. Resume on bare High, honor explicit | last speed | 100% | **breaks when run while on** | last speed |
 
-**Where this leaves us.** The firmware takes High as the top speed (A), the SDK default that every commercial purifier ships. C is the recommended refinement: it is the only option that stops the Auto-to-Manual jump without breaking a "Manual 100%" automation, because it reads a bare `FanMode` apart from an explicit `PercentSetting`, a split a bridge cannot make and a firmware can.
+Only **A** keeps the "Manual 100%" automation reliable, because only A treats a bare High as 100% every time. The cost is that tapping Manual by hand, or Auto to Manual, also jumps to the top. That is the SDK default every commercial Matter purifier ships, and the behaviour owners complain about: a SwitchBot Matter fan owner reports it "starts at 100%, even if it was turned off at 30% or 45%" ([HA community](https://community.home-assistant.io/t/switchbot-circulator-standing-fan/1012084)), and Matter purifiers like the Govee H7122 show the same control gaps across Apple Home and HA ([home-assistant/core#128376](https://github.com/home-assistant/core/issues/128376), [HA architecture#1304](https://github.com/home-assistant/architecture/discussions/1304)). For a specific manual speed, the slider sets it exactly.
+
+**What we do: A.** High is the top speed, the same as the SDK, esphome-matter and tuct/levoit. A controller that writes a speed or percent gets it; a bare High, from a tap or an automation, goes to the top. We tried C (resume on a bare High) on hardware and reverted it: it stopped the manual-tap jump but broke the "Manual 100%" automation above, which was the whole reason to touch this.
 
 ### The slider
 
