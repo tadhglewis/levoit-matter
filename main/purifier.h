@@ -12,7 +12,6 @@ enum class RequestKind : uint8_t {
   FAN_OFF,
   FAN_AUTO,
   FAN_LEVEL,
-  FAN_RESUME,
   POWER,
   SLEEP,
   DISPLAY,
