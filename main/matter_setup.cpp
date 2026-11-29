@@ -56,6 +56,7 @@ bool pushing = false;
 constexpr uint32_t NO_ATTRIBUTE = 0xFFFFFFFF;
 uint32_t fan_written_attribute = NO_ATTRIBUTE;
 uint8_t fan_written_value = 0;
+bool fan_speed_written = false;
 std::atomic<bool> network_ready{false};
 std::atomic<bool> display_dark{false};
 
@@ -88,7 +89,9 @@ public:
     uint8_t level_max = levoit_matter::purifier_model().level_max;
     uint32_t written = fan_written_attribute;
     uint8_t written_value = fan_written_value;
+    bool speed_written = fan_speed_written;
     fan_written_attribute = NO_ATTRIBUTE;
+    fan_speed_written = false;
     ESP_LOGI(TAG, "fan write attr=%04x value=%u -> mode=%u percent=%d speed=%d",
              static_cast<unsigned>(written & 0xFFFF), written_value,
              static_cast<unsigned>(state.mode),
@@ -105,7 +108,7 @@ public:
     default:
       break;
     }
-    if (written == FanControl::Attributes::FanMode::Id) {
+    if (written == FanControl::Attributes::FanMode::Id && !speed_written) {
       post(RequestKind::FAN_RESUME);
       return;
     }
@@ -240,6 +243,9 @@ esp_err_t attribute_callback(esp_matter::attribute::callback_type_t type,
       cluster_id == FanControl::Id && endpoint_id == purifier_endpoint) {
     fan_written_attribute = attribute_id;
     fan_written_value = value->val.u8;
+    if (attribute_id == FanControl::Attributes::PercentSetting::Id ||
+        attribute_id == FanControl::Attributes::SpeedSetting::Id)
+      fan_speed_written = true;
     return ESP_OK;
   }
   if (type != esp_matter::attribute::PRE_UPDATE || pushing ||
