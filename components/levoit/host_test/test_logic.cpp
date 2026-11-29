@@ -371,18 +371,6 @@ static void test_plans() {
   CHECK(plan_sleep(manual2, false).count == 0);
 }
 
-static void test_fan_resume() {
-  PurifierState off = state_of(false, Mode::MANUAL, 2);
-  PurifierState manual1 = state_of(true, Mode::MANUAL, 1);
-  PurifierState automatic = state_of(true, Mode::AUTO, 2);
-  CHECK(fan_resume_level(CORE_300S, off, true, false, 2) == 2);
-  CHECK(fan_resume_level(CORE_300S, manual1, true, true, 1) == 1);
-  CHECK(fan_resume_level(CORE_300S, manual1, true, false, 1) == 3);
-  CHECK(fan_resume_level(CORE_300S, manual1, false, false, 1) == 1);
-  CHECK(fan_resume_level(CORE_300S, automatic, true, false, 2) == 2);
-  CHECK(fan_resume_level(CORE_300S, off, true, false, 0) == 1);
-}
-
 static void test_holdoff() {
   PurifierState manual2 = state_of(true, Mode::MANUAL, 2);
   Plan change = plan_fan_level(CORE_300S, manual2, 3);
@@ -484,7 +472,6 @@ int main() {
   test_mapping();
   test_view();
   test_plans();
-  test_fan_resume();
   test_holdoff();
   test_hold_reset();
   test_filter();

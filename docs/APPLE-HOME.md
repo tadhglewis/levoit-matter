@@ -16,6 +16,7 @@ Apple documents almost none of it. "Observed" means we watched it happen, mostly
 | Can you reset the filter from Home? | No | Observed |
 | Will Home deliver firmware updates? | Not without a vendor account | Apple's guide |
 | Does Home notice an update changed something? | Yes, if the version number went up | Observed |
+| Does Manual from off keep the last speed? | No, it goes to the top speed. We leave it. | Observed, reported |
 
 ## What renders
 
@@ -58,7 +59,7 @@ Observed. The firmware logs every write and which attribute it hit.
 | Tap Auto while off, no On/Off cluster | FanMode Auto and FanMode High, 40 ms apart, in either order |
 | Tap Auto while off, with an On/Off cluster | On, then FanMode Auto |
 | Tap Manual while off, with an On/Off cluster | On, then FanMode High, about 50 ms apart |
-| Drag the slider up from off | On, then PercentSetting |
+| Drag the slider up from off | On, then PercentSetting at the slider's position |
 | Drag the slider | A stream of PercentSetting writes |
 | "Turn the purifier on" | On, if the endpoint has On/Off |
 
@@ -66,9 +67,35 @@ Observed. The firmware logs every write and which attribute it hit.
 
 Home has no Low, Medium or High control. Its mode menu only writes Off, Auto or High, and without an On/Off cluster it uses High to mean "turn on". Tap Auto from off and you get two mode writes that contradict each other, in an order that varies. Obey them in sequence and the purifier lands in manual about half the time.
 
-We first papered over this with timing rules. Then we added an On/Off cluster to the purifier endpoint, Home started using it for power, the High writes stopped, and the timing rules came out.
+We first papered over this with timing rules. Then we added an On/Off cluster to the purifier endpoint, Home started using it for power, the contradicting writes stopped, and the timing rules came out. Manual from off still sends High after the On: see below.
 
 The cluster has to accept On and Toggle. esp-matter's `cluster::on_off::create` registers only Off, because On is conditional in the spec. Call `command::create_on` and `command::create_toggle` yourself. Miss that and Home's On comes back "unsupported command" and Siri says "no response".
+
+### Manual from off goes to the top speed
+
+Home shows Low, Medium and High as one "Manual", and picking it sends FanMode High. The purifier advertises Off, Low, Medium, High and Auto, so High is speed 3, and Manual from off lands there instead of on the last speed. We keep it: it is Home's choice, and the device does what the spec says High means.
+
+What we found, to save the next person the search:
+
+- Nobody documents Home writing High for Manual. Our log is the only record. Close relatives are documented: Home writes PercentSetting 100 before On from the power button, and Siri does not ([home-assistant-matter-hub#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)).
+- High is the one manual mode every Matter fan must have. Low and Medium are optional and On is deprecated into High ([FanControl.xml](https://github.com/project-chip/connectedhomeip/blob/master/data_model/1.5.1/clusters/FanControl.xml)). HomeKit's own fan model is just Manual or Auto plus a speed, so Home picks High for Manual.
+- The jump to 100% is the SDK's: it hard-codes Low, Medium and High as 33, 66 and 100%. The spec leaves the ranges to the device ([connectedhomeip#74241](https://github.com/project-chip/connectedhomeip/issues/74241), [#74272](https://github.com/project-chip/connectedhomeip/issues/74272)).
+- Others: esphome-matter and home-assistant-matter-hub also map three speeds to Low, Medium and High and hit the same jump. The hub has an opt-in "restore last speed on power-on", off by default ([#387](https://github.com/RiDDiX/home-assistant-matter-hub/issues/387)). [go-matter](https://github.com/duncanite/go-matter/pull/26) and [atomberg-matter-fan](https://github.com/ivishaltejwani/atomberg-matter-fan/pull/3) treat High as "on" instead.
+
+Home Assistant, for comparison:
+
+- Its Matter integration makes one preset per advertised fan mode, so this purifier shows Low, Medium, High, Auto and Sleep wind. The speed slider comes from SpeedMax and has always-on percentage control since 2026.5 ([core#169696](https://github.com/home-assistant/core/pull/169696)). Picking High there is speed 3, as intended.
+- Its own guidelines say preset modes should not contain any speeds ([fan entity docs](https://developers.home-assistant.io/docs/core/entity/fan)). Off, High and Auto would fit that better, at the cost of High showing at every speed.
+- Bridged back to Apple Home over Matter through home-assistant-matter-hub, the same jump happens: three speeds are advertised as Low, Medium and High, and High becomes 100%. Its opt-in "restore last speed on power-on" replaces a write of 100% that arrives while the fan is off. It was written for the power button, which sends the percentage before the On. Whether it also catches Manual, which sends On first, is untested.
+- Bridged back as a HomeKit air purifier through HomeKit Bridge, Manual resends the slider's current speed, so the jump does not happen. HomeKit has a real Manual state; Matter does not.
+
+Ways out, if it is ever worth it:
+
+| Option | Manual from off | Home Assistant's Matter presets | Cost |
+|---|---|---|---|
+| Leave it (now) | Speed 3 | Low, Medium, High, Auto | None |
+| Advertise Off, High and Auto; High resumes the last speed | Last speed | High at every speed, Auto | Home Assistant shows "high" at speed 1 |
+| A High right after an On from off resumes the last speed | Last speed | Low, Medium, High, Auto | A workaround tied to Home's order of writes. The purifier's status arrives about 30 ms after the On, before the High at about 50 ms, so it cannot be told from status. |
 
 ### The slider
 

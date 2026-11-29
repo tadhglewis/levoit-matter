@@ -53,7 +53,6 @@ uint32_t last_minute_ms = 0;
 uint32_t saved_runtime = 0;
 bool filter_led_on = false;
 bool filter_led_sent = false;
-bool high_resumes = false;
 
 WifiLed wifi_led = WifiLed::OFF;
 WifiLed wifi_led_shown = WifiLed::OFF;
@@ -155,9 +154,6 @@ void handle_request(const Request &request, uint32_t now_ms) {
   PurifierState current = raw_state;
   holdoff.apply(current, now_ms);
 
-  bool just_turned_on = high_resumes;
-  high_resumes = request.kind == RequestKind::POWER && request.value != 0 && !current.power;
-
   switch (request.kind) {
   case RequestKind::FAN_OFF:
     apply_plan(plan_fan_off(current), now_ms);
@@ -171,12 +167,13 @@ void handle_request(const Request &request, uint32_t now_ms) {
   case RequestKind::POWER:
     apply_plan(request.value != 0 ? plan_power_on(current) : plan_fan_off(current), now_ms);
     break;
-  case RequestKind::FAN_RESUME:
-    apply_plan(plan_fan_level(model, current,
-                              fan_resume_level(model, current, request.value != 0,
-                                               just_turned_on, last_level)),
-               now_ms);
+  case RequestKind::FAN_RESUME: {
+    bool manual_on = current.power && current.mode == Mode::MANUAL;
+    uint8_t level = manual_on ? (request.value != 0 ? model.level_max : current.level)
+                              : last_level;
+    apply_plan(plan_fan_level(model, current, level != 0 ? level : 1), now_ms);
     break;
+  }
   case RequestKind::SLEEP:
     apply_plan(plan_sleep(current, request.value != 0), now_ms);
     break;
