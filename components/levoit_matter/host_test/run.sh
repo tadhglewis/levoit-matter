@@ -27,7 +27,9 @@ else
 fi
 
 for f in levoit_device decoder core_status vital_status sprout_status superior_status \
-  core_commands vital_commands sprout_commands superior_commands tlv levoit_message; do
+  classic300s_status oasismist_status lv600s_status \
+  core_commands vital_commands sprout_commands superior_commands \
+  classic300s_commands oasismist_commands tlv levoit_message; do
   c++ -std=c++17 -DLEVOIT_HOST_QUIET -c "$CORE/$f.cpp" -o "build/core_$f.o"
 done
 c++ -std=c++17 -Wall -Wextra -Werror -DLEVOIT_HOST_QUIET -I ../include -iquote "$CORE" \
