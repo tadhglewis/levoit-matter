@@ -6,19 +6,19 @@ Matter firmware for Levoit Core air purifiers. It runs on the ESP32 already insi
 
 All share [tuct/levoit](https://github.com/tuct/levoit)'s protocol core.
 
-| Model      | Speeds  | Auto | Air quality | State    |
+| Model      | Speeds  | Auto | Air quality | Hardware |
 | ---------- | ------- | ---- | ----------- | -------- |
-| Core 300S  | 3       | Yes  | Yes         | Works    |
-| Core 200S  | 3       | No   | No          | Untested |
-| Core 400S  | 4       | Yes  | Yes         | Untested |
-| Core 600S  | 4       | Yes  | Yes         | Untested |
-| Sprout     | 4       | Yes  | Yes         | Untested |
-| EverestAir | 3+Turbo | Yes  | Yes         | Untested |
-| Vital 100S | 4       | Yes  | Yes         | Untested |
-| Vital 200S | 4       | Yes  | Yes         | Untested |
-| Eleva 300X | 4       | Yes  | Yes         | Untested |
+| Core 300S  | 3       | Yes  | Yes         | ✅       |
+| Core 200S  | 3       | No   | No          | ⚠️       |
+| Core 400S  | 4       | Yes  | Yes         | ⚠️       |
+| Core 600S  | 4       | Yes  | Yes         | ⚠️       |
+| Sprout     | 4       | Yes  | Yes         | ⚠️       |
+| EverestAir | 3+Turbo | Yes  | Yes         | ⚠️       |
+| Vital 100S | 4       | Yes  | Yes         | ⚠️       |
+| Vital 200S | 4       | Yes  | Yes         | ⚠️       |
+| Eleva 300X | 4       | Yes  | Yes         | ⚠️       |
 
-Only the Core 300S has run on hardware; the rest compile and should work. Vital and Eleva are ESP32-C3, so run `idf.py set-target esp32c3` once before building (see [FLASHING.md](FLASHING.md#esp32-c3-models)).
+✅ run on hardware ⚠️ not run, should work. Vital and Eleva are ESP32-C3, so run `idf.py set-target esp32c3` once before building (see [FLASHING.md](FLASHING.md#esp32-c3-models)).
 
 ## In Apple Home
 
